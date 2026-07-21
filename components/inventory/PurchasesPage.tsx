@@ -8,12 +8,11 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
   const { state, dispatch } = useApp()
   const [supplier, setSupplier] = useState("")
   const [date, setDate] = useState(new Date().toISOString().split("T")[0])
-  const [expirationDate, setExpirationDate] = useState("")
   const [items, setItems] = useState<Array<{
-    ingredientId: string; quantity: string; totalPrice: string
-  }>>([{ ingredientId: "", quantity: "", totalPrice: "" }])
+    ingredientId: string; quantity: string; totalPrice: string; expirationDate: string
+  }>>([{ ingredientId: "", quantity: "", totalPrice: "", expirationDate: "" }])
 
-  const addRow = () => setItems(prev => [...prev, { ingredientId: "", quantity: "", totalPrice: "" }])
+  const addRow = () => setItems(prev => [...prev, { ingredientId: "", quantity: "", totalPrice: "", expirationDate: "" }])
   const removeRow = (i: number) => setItems(prev => prev.filter((_, idx) => idx !== i))
   const updateRow = (i: number, key: string, val: string) =>
     setItems(prev => prev.map((row, idx) => idx === i ? { ...row, [key]: val } : row))
@@ -29,6 +28,7 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
       quantity: Number(i.quantity),
       totalPrice: Number(i.totalPrice),
       unitCost: Number(i.totalPrice) / Number(i.quantity),
+      expirationDate: i.expirationDate || undefined,
     }))
 
     const po: PurchaseOrder = {
@@ -55,7 +55,7 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
             quantity: poItem.quantity,
             remainingQuantity: poItem.quantity,
             unitCost: poItem.unitCost,
-            expirationDate: expirationDate || undefined,
+            expirationDate: poItem.expirationDate,
           }
         ]
       }
@@ -90,12 +90,6 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           <div>
-            <label className="text-xs text-muted-foreground mb-1.5 block">Fecha de vencimiento (opcional)</label>
-            <input type="date" value={expirationDate} onChange={e => setExpirationDate(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl glass border border-white/10 text-foreground text-sm focus:outline-none focus:border-primary/50" />
-          </div>
-
-          <div>
             <div className="flex items-center justify-between mb-3">
               <label className="text-xs text-muted-foreground uppercase tracking-widest">Ingredientes</label>
               <button onClick={addRow}
@@ -107,9 +101,10 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
             <div className="space-y-3">
               {/* Header */}
               <div className="grid grid-cols-12 gap-2 text-xs text-muted-foreground px-1">
-                <span className="col-span-5">Ingrediente</span>
+                <span className="col-span-4">Ingrediente</span>
                 <span className="col-span-3">Cantidad</span>
-                <span className="col-span-3">Precio total</span>
+                <span className="col-span-2">Precio total</span>
+                <span className="col-span-2">Vence</span>
                 <span className="col-span-1" />
               </div>
               {items.map((item, i) => {
@@ -121,7 +116,7 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
                   <div key={i} className="space-y-1">
                     <div className="grid grid-cols-12 gap-2">
                       <select value={item.ingredientId} onChange={e => updateRow(i, "ingredientId", e.target.value)}
-                        className="col-span-5 px-3 py-2.5 rounded-xl glass border border-white/10 text-foreground text-sm bg-transparent focus:outline-none focus:border-primary/50">
+                        className="col-span-4 px-3 py-2.5 rounded-xl glass border border-white/10 text-foreground text-sm bg-transparent focus:outline-none focus:border-primary/50">
                         <option value="">Seleccionar...</option>
                         {state.ingredients.map(ing => (
                           <option key={ing.id} value={ing.id}>{ing.name}</option>
@@ -135,7 +130,13 @@ function CreatePurchaseModal({ onClose }: { onClose: () => void }) {
                       </div>
                       <input type="number" value={item.totalPrice} onChange={e => updateRow(i, "totalPrice", e.target.value)}
                         placeholder="$0"
-                        className="col-span-3 px-3 py-2.5 rounded-xl glass border border-white/10 text-foreground text-sm focus:outline-none focus:border-primary/50" />
+                        className="col-span-2 px-3 py-2.5 rounded-xl glass border border-white/10 text-foreground text-sm focus:outline-none focus:border-primary/50" />
+                      <input
+                        type="date"
+                        value={item.expirationDate}
+                        onChange={e => updateRow(i,"expirationDate",e.target.value)}
+                        className="col-span-2 px-3 py-2.5 rounded-xl glass border border-white/10 text-foreground text-sm focus:outline-none focus:border-primary/50"
+                      />
                       <button onClick={() => removeRow(i)}
                         className="col-span-1 flex items-center justify-center text-muted-foreground hover:text-red-400 transition-colors">
                         <X className="w-4 h-4" />

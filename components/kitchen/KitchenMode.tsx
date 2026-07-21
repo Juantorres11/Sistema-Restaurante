@@ -104,7 +104,30 @@ function KitchenOrderCard({ order }: { order: Order }) {
               </span>
               <span className="text-sm text-primary font-semibold">{formatCurrency(item.subtotal)}</span>
             </div>
-            {item.extras.length > 0 && (
+            {item.units && item.units.length > 0 ? (
+              <div className="space-y-2">
+                {item.units.map((unit, unitIndex) => (
+                  <div key={unitIndex} className="rounded-lg border border-white/10 p-2">
+                    <div className="text-xs font-semibold text-primary mb-1">
+                      🍔 Unidad #{unitIndex + 1}
+                    </div>
+                    {unit.extras.length > 0 ? (
+                      unit.extras.map(extra => (
+                        <div key={`${unitIndex}-${extra.extraId}`} className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <span className="text-primary">+</span>
+                          {extra.name}
+                          {extra.price > 0 && (
+                            <span className="text-primary ml-auto">{formatCurrency(extra.price)}</span>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs text-muted-foreground">Sin extras</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : item.extras.length > 0 && (
               <div className="space-y-0.5">
                 {item.extras.map(extra => (
                   <div key={extra.extraId} className="flex items-center gap-1 text-xs text-muted-foreground">

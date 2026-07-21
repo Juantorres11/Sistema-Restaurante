@@ -6,7 +6,7 @@ import React, { createContext, useContext, useReducer, useEffect } from "react"
 
 export type UserRole = "dueno" | "empleado"
 export type OrderType = "mesa" | "para-llevar" | "domicilio"
-export type OrderStatus = "pendiente" | "listo" | "entregado" | "pagado"
+export type OrderStatus = "pendiente" | "listo" | "entregado" | "pagado" | "cancelado"
 export type PaymentMethod = "efectivo" | "transferencia" | "mixto"
 export type IngredientUnit = "unidad" | "gramo" | "kilogramo" | "litro" | "mililitro"
 
@@ -41,6 +41,7 @@ export interface PurchaseOrderItem {
   quantity: number
   totalPrice: number
   unitCost: number
+  expirationDate?: string
 }
 
 export interface PurchaseOrder {
@@ -81,6 +82,11 @@ export interface OrderItemExtra {
   price: number
 }
 
+export interface OrderUnit {
+  extras: OrderItemExtra[]
+  notes?: string
+}
+
 export interface OrderItem {
   id: string
   productId: string
@@ -88,6 +94,7 @@ export interface OrderItem {
   quantity: number
   unitPrice: number
   extras: OrderItemExtra[]
+  units?: OrderUnit[]
   subtotal: number
   notes?: string
 }
@@ -109,7 +116,11 @@ export interface Order {
   cashAmount?: number
   transferAmount?: number
   paidAt?: string
+  readyAt?: string
+  deliveredAt?: string
   productionCost?: number
+  cancelledAt?: string
+  cancellationReason?: "sin-preparacion" | "reutilizable" | "desperdicio"
 }
 
 export interface OperationalExpense {
@@ -149,6 +160,8 @@ export interface Settings {
   phone: string
   email: string
   currency: string
+  workdayStart: string
+  workdayEnd: string
   lowStockThreshold: number
   expirationAlertDays: number
   defaultPrepTimes: number[]
@@ -176,6 +189,8 @@ const defaultSettings: Settings = {
   phone: "+57 300 123 4567",
   email: "info@fastburger.com",
   currency: "COP",
+  workdayStart: "17:00",
+  workdayEnd: "01:00",
   lowStockThreshold: 10,
   expirationAlertDays: 3,
   defaultPrepTimes: [10, 15, 20],
@@ -337,19 +352,19 @@ const initialPurchaseOrders: PurchaseOrder[] = [
   {
     id: "po1", orderNumber: "OC-001", date: "2026-06-10", supplier: "Distribuidora Alimentos S.A.S",
     items: [
-      { ingredientId: "i1", quantity: 100, totalPrice: 50000, unitCost: 500 },
-      { ingredientId: "i2", quantity: 80, totalPrice: 96000, unitCost: 1200 },
-      { ingredientId: "i3", quantity: 2000, totalPrice: 1600, unitCost: 0.8 },
-      { ingredientId: "i4", quantity: 1000, totalPrice: 1500, unitCost: 1.5 },
-      { ingredientId: "i5", quantity: 800, totalPrice: 480, unitCost: 0.6 },
+      { ingredientId: "i1", quantity: 100, totalPrice: 50000, unitCost: 500, expirationDate: "2026-06-20" },
+      { ingredientId: "i2", quantity: 80, totalPrice: 96000, unitCost: 1200, expirationDate: "2026-06-25" },
+      { ingredientId: "i3", quantity: 2000, totalPrice: 1600, unitCost: 0.8, expirationDate: "2026-06-18" },
+      { ingredientId: "i4", quantity: 1000, totalPrice: 1500, unitCost: 1.5, expirationDate: "2026-06-30" },
+      { ingredientId: "i5", quantity: 800, totalPrice: 480, unitCost: 0.6, expirationDate: "2026-07-10" },
     ],
     totalCost: 149580, status: "recibida",
   },
   {
     id: "po2", orderNumber: "OC-002", date: "2026-06-12", supplier: "Carnes Premium Ltda",
     items: [
-      { ingredientId: "i6", quantity: 5000, totalPrice: 2000, unitCost: 0.4 },
-      { ingredientId: "i7", quantity: 3000, totalPrice: 7500, unitCost: 2.5 },
+      { ingredientId: "i6", quantity: 5000, totalPrice: 2000, unitCost: 0.4, expirationDate: "2026-07-15" },
+      { ingredientId: "i7", quantity: 3000, totalPrice: 7500, unitCost: 2.5, expirationDate: "2026-06-19" },
     ],
     totalCost: 9500, status: "recibida",
   },
@@ -394,6 +409,7 @@ type Action =
   | { type: "SET_PAGE"; payload: string }
   | { type: "ADD_ORDER"; payload: Order }
   | { type: "UPDATE_ORDER"; payload: Order }
+  | { type: "ADD_ITEMS_TO_ORDER"; payload: { orderId: string; items: OrderItem[]; totalToAdd: number } }
   | { type: "UPDATE_ORDER_STATUS"; payload: { id: string; status: OrderStatus } }
   | { type: "ADD_TIME_TO_ORDER"; payload: { id: string; minutes: number } }
   | { type: "ADD_INGREDIENT"; payload: Ingredient }
@@ -408,6 +424,8 @@ type Action =
   | { type: "UPDATE_EXPENSE"; payload: OperationalExpense }
   | { type: "DELETE_EXPENSE"; payload: string }
   | { type: "ADD_WASTE"; payload: WasteRecord }
+  | { type: "ADD_WASTE_BATCH"; payload: WasteRecord[] }
+  | { type: "CANCEL_ORDER"; payload: string }
   | { type: "MARK_ALERT_READ"; payload: string }
   | { type: "DISMISS_ALERT"; payload: string }
   | { type: "ADD_ALERT"; payload: Alert }
@@ -424,13 +442,40 @@ function reducer(state: AppState, action: Action): AppState {
     case "ADD_ORDER":
       return { ...state, orders: [action.payload, ...state.orders] }
     case "UPDATE_ORDER":
-      return { ...state, orders: state.orders.map(o => o.id === action.payload.id ? action.payload : o) }
+      return {
+        ...state,
+        orders: state.orders.map(o =>
+          o.id === action.payload.id ? action.payload : o
+        )
+      }
+
+    case "ADD_ITEMS_TO_ORDER":
+      return {
+        ...state,
+        orders: state.orders.map(o =>
+          o.id === action.payload.orderId
+            ? {
+                ...o,
+                items: [...o.items, ...action.payload.items],
+                total: o.total + action.payload.totalToAdd,
+                status: "pendiente",
+                readyAt: undefined
+              }
+            : o
+        )
+      }
     case "UPDATE_ORDER_STATUS":
       return {
         ...state,
         orders: state.orders.map(o =>
           o.id === action.payload.id
-            ? { ...o, status: action.payload.status, ...(action.payload.status === "pagado" ? { paidAt: new Date().toISOString() } : {}) }
+            ? {
+                ...o,
+                status: action.payload.status,
+                ...(action.payload.status === "listo" ? { readyAt: new Date().toISOString() } : {}),
+                ...(action.payload.status === "entregado" ? { deliveredAt: new Date().toISOString() } : {}),
+                ...(action.payload.status === "pagado" ? { paidAt: new Date().toISOString() } : {}),
+              }
             : o
         )
       }
@@ -467,6 +512,38 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, operationalExpenses: state.operationalExpenses.filter(e => e.id !== action.payload) }
     case "ADD_WASTE":
       return { ...state, wasteRecords: [...state.wasteRecords, action.payload] }
+
+    case "ADD_WASTE_BATCH":
+      return {
+        ...state,
+        wasteRecords: [...state.wasteRecords, ...action.payload]
+      }
+
+    case "CANCEL_ORDER":
+      return {
+        ...state,
+        orders: state.orders.map(o =>
+          o.id === action.payload
+            ? {
+                ...o,
+                status: "cancelado",
+                cancelledAt: new Date().toISOString(),
+                cancellationReason: "sin-preparacion"
+              }
+            : o
+        ),
+        alerts: [
+          {
+            id: `cancel-${Date.now()}`,
+            type: "pedido-sin-pagar",
+            title: "Pedido cancelado",
+            message: `El pedido fue cancelado correctamente.`,
+            createdAt: new Date().toISOString(),
+            read: false,
+          },
+          ...state.alerts
+        ]
+      }
     case "MARK_ALERT_READ":
       return { ...state, alerts: state.alerts.map(a => a.id === action.payload ? { ...a, read: true } : a) }
     case "DISMISS_ALERT":

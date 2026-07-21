@@ -4,7 +4,8 @@ import { useState } from "react"
 import { useApp, Settings } from "@/lib/store"
 import {
   Building2, Phone, Mail, MapPin, DollarSign, Bell,
-  Clock, Save, CheckCircle, ChefHat, User, Shield
+  Clock, Save, CheckCircle, ChefHat, User, Shield,
+  CalendarClock
 } from "lucide-react"
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -164,6 +165,40 @@ export function SettingsPage() {
         </div>
       </Section>
 
+
+      {/* Workday */}
+      <Section title="Jornada Operativa">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Hora de inicio de la jornada">
+            <div className="relative">
+              <CalendarClock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="time"
+                value={(settings as any).workdayStart}
+                onChange={e => update("workdayStart" as keyof Settings, e.target.value)}
+                className={`${inputClass} pl-10`}
+              />
+            </div>
+          </Field>
+          <Field label="Hora de finalización de la jornada">
+            <div className="relative">
+              <CalendarClock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="time"
+                value={(settings as any).workdayEnd}
+                onChange={e => update("workdayEnd" as keyof Settings, e.target.value)}
+                className={`${inputClass} pl-10`}
+              />
+            </div>
+          </Field>
+        </div>
+        <div className="mt-4 p-4 rounded-xl glass border border-primary/10">
+          <p className="text-xs text-muted-foreground leading-6">
+            Configura la jornada operativa del restaurante. Si la jornada cruza la medianoche (ejemplo: 17:00 a 01:00), el Dashboard, los reportes y los PDF utilizarán este horario para calcular las ventas de una misma jornada.
+          </p>
+        </div>
+      </Section>
+
       {/* Prep times */}
       <Section title="Tiempos de Preparación Predeterminados">
         <div className="grid grid-cols-3 gap-4">
@@ -239,3 +274,4 @@ export function SettingsPage() {
     </div>
   )
 }
+

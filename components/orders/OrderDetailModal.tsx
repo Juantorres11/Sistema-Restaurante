@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useApp, Order, formatCurrency } from "@/lib/store"
 import { X, Clock, DollarSign, Check, Plus } from "lucide-react"
 
-export function OrderDetailModal({ order, onClose }: { order: Order; onClose: () => void }) {
+export function OrderDetailModal({ order, onClose, onEdit }: { order: Order; onClose: () => void; onEdit?: (order: Order) => void }) {
   const { dispatch } = useApp()
   const [paymentMethod, setPaymentMethod] = useState<"efectivo" | "transferencia" | "mixto">("efectivo")
   const [cashAmount, setCashAmount] = useState("")
@@ -58,6 +58,28 @@ export function OrderDetailModal({ order, onClose }: { order: Order; onClose: ()
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+
+        <div className="glass rounded-xl p-4 border border-white/10 space-y-2">
+          <div className="text-xs text-muted-foreground">
+            📅 Creado: {order.createdAt ? `${new Date(order.createdAt).toLocaleDateString("es-CO")} · ${new Date(order.createdAt).toLocaleTimeString("es-CO")}` : "No disponible"}
+          </div>
+          {order.readyAt && (
+            <div className="text-xs text-muted-foreground">
+              🍳 Listo: {new Date(order.readyAt).toLocaleDateString("es-CO")} · {new Date(order.readyAt).toLocaleTimeString("es-CO")}
+            </div>
+          )}
+          {order.deliveredAt && (
+            <div className="text-xs text-muted-foreground">
+              🚚 Entregado: {new Date(order.deliveredAt).toLocaleDateString("es-CO")} · {new Date(order.deliveredAt).toLocaleTimeString("es-CO")}
+            </div>
+          )}
+          {order.paidAt && (
+            <div className="text-xs text-muted-foreground">
+              💳 Pagado: {new Date(order.paidAt).toLocaleDateString("es-CO")} · {new Date(order.paidAt).toLocaleTimeString("es-CO")}
+            </div>
+          )}
+        </div>
+
           {/* Items */}
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-foreground">Productos</h3>
@@ -67,7 +89,27 @@ export function OrderDetailModal({ order, onClose }: { order: Order; onClose: ()
                   <span className="text-sm font-semibold text-foreground">{item.quantity}x {item.productName}</span>
                   <span className="text-sm font-bold text-primary">{formatCurrency(item.subtotal)}</span>
                 </div>
-                {item.extras.length > 0 && (
+                {item.units && item.units.length > 0 ? (
+                  <div className="space-y-3">
+                    {item.units.map((unit, index) => (
+                      <div key={index} className="rounded-lg border border-white/10 p-3">
+                        <div className="text-xs font-semibold text-primary mb-2">🍔 Unidad #{index + 1}</div>
+                        {unit.extras.length > 0 ? (
+                          unit.extras.map(extra => (
+                            <div key={extra.extraId} className="flex justify-between text-xs">
+                              <span className="text-muted-foreground">+ {extra.name}</span>
+                              {extra.price > 0 && (
+                                <span className="text-muted-foreground">{formatCurrency(extra.price)}</span>
+                              )}
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-xs text-muted-foreground">Sin extras</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : item.extras.length > 0 && (
                   <div className="space-y-1">
                     {item.extras.map(extra => (
                       <div key={extra.extraId} className="flex justify-between text-xs">
@@ -191,11 +233,20 @@ export function OrderDetailModal({ order, onClose }: { order: Order; onClose: ()
             <span className="text-sm text-muted-foreground">Total</span>
             <span className="text-xl font-black text-primary">{formatCurrency(order.total)}</span>
           </div>
-          <div className="flex gap-3">
+          <div className="flex gap-3 flex-wrap">
+            {(order.status === "pendiente" || order.status === "listo") && onEdit && (
+              <button
+                onClick={() => onEdit(order)}
+                className="flex-1 py-2.5 rounded-xl border border-primary/30 bg-primary/10 text-sm font-semibold text-primary hover:bg-primary/20 transition-all">
+                {order.status === "pendiente" ? "Editar Pedido" : "Agregar Productos"}
+              </button>
+            )}
+
             <button onClick={onClose}
               className="flex-1 py-2.5 rounded-xl glass border border-white/10 text-sm text-muted-foreground hover:text-foreground transition-all">
               Cerrar
             </button>
+
             {order.status === "entregado" && (
               <button onClick={handlePayment} disabled={!mixedValid}
                 className="flex-1 py-2.5 rounded-xl gradient-brand text-white text-sm font-bold disabled:opacity-40 transition-all hover:opacity-90">

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { useApp, Order, OrderItem, OrderItemExtra, formatCurrency, calculateAvailableQuantity } from "@/lib/store"
+import { useApp, Order, OrderItem, OrderItemExtra, OrderUnit, formatCurrency, calculateAvailableQuantity } from "@/lib/store"
 import { X, Plus, Minus, Search, Clock, ChefHat, ShoppingBag, MapPin, Users } from "lucide-react"
 
 interface CartItem {
@@ -10,9 +10,18 @@ interface CartItem {
   unitPrice: number
   quantity: number
   selectedExtras: OrderItemExtra[]
+  units?: OrderUnit[]
 }
 
-export function CreateOrderModal({ onClose }: { onClose: () => void }) {
+export function CreateOrderModal({
+  onClose,
+  orderToEdit,
+  editMode,
+}: {
+  onClose: () => void
+  orderToEdit?: Order
+  editMode?: "full" | "add-only"
+}) {
   const { state, dispatch } = useApp()
   const [step, setStep] = useState<"type" | "items" | "time">("type")
   const [orderType, setOrderType] = useState<"mesa" | "para-llevar" | "domicilio">("mesa")
@@ -25,6 +34,27 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
   const [search, setSearch] = useState("")
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
 
+  useState(() => {
+    if (orderToEdit) {
+      setOrderType(orderToEdit.type)
+      setTableNumber(orderToEdit.tableNumber || "")
+      setCustomerName(orderToEdit.customerName || "")
+      setAddress(orderToEdit.address || "")
+      if (editMode === "add-only") return
+
+      setCart(
+        orderToEdit.items.map(item => ({
+          productId: item.productId,
+          productName: item.productName,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          selectedExtras: item.extras || [],
+          units: item.units || []
+        }))
+      )
+    }
+  })
+
   const filteredProducts = useMemo(() =>
     state.products.filter(p =>
       p.active && p.name.toLowerCase().includes(search.toLowerCase()) &&
@@ -35,8 +65,12 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
 
   const cartTotal = useMemo(() =>
     cart.reduce((sum, item) => {
-      const extrasTotal = item.selectedExtras.reduce((s, e) => s + e.price, 0)
-      return sum + (item.unitPrice + extrasTotal) * item.quantity
+      const unitExtrasTotal = (item.units || []).reduce(
+        (unitSum, unit) => unitSum + unit.extras.reduce((s, e) => s + e.price, 0),
+        0
+      )
+      const legacyExtrasTotal = item.selectedExtras.reduce((s, e) => s + e.price, 0) * item.quantity
+      return sum + (item.unitPrice * item.quantity) + unitExtrasTotal + legacyExtrasTotal
     }, 0),
     [cart]
   )
@@ -44,8 +78,23 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
   const addToCart = (productId: string, productName: string, unitPrice: number) => {
     setCart(prev => {
       const existing = prev.find(i => i.productId === productId)
-      if (existing) return prev.map(i => i.productId === productId ? { ...i, quantity: i.quantity + 1 } : i)
-      return [...prev, { productId, productName, unitPrice, quantity: 1, selectedExtras: [] }]
+      if (existing) return prev.map(i =>
+        i.productId === productId
+          ? {
+              ...i,
+              quantity: i.quantity + 1,
+              units: [...(i.units || []), { extras: [] }]
+            }
+          : i
+      )
+      return [...prev, {
+        productId,
+        productName,
+        unitPrice,
+        quantity: 1,
+        selectedExtras: [],
+        units: [{ extras: [] }]
+      }]
     })
   }
 
@@ -53,21 +102,42 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
     setCart(prev => {
       const existing = prev.find(i => i.productId === productId)
       if (!existing) return prev
-      if (existing.quantity === 1) return prev.filter(i => i.productId !== productId)
-      return prev.map(i => i.productId === productId ? { ...i, quantity: i.quantity - 1 } : i)
+
+      if (existing.quantity === 1) {
+        return prev.filter(i => i.productId !== productId)
+      }
+
+      return prev.map(i =>
+        i.productId === productId
+          ? {
+              ...i,
+              quantity: i.quantity - 1,
+              units: (i.units || []).slice(0, Math.max(0, i.quantity - 1))
+            }
+          : i
+      )
     })
   }
 
-  const toggleExtra = (productId: string, extra: OrderItemExtra) => {
+  const toggleExtra = (productId: string, extra: OrderItemExtra, unitIndex?: number) => {
     setCart(prev => prev.map(item => {
       if (item.productId !== productId) return item
-      const hasExtra = item.selectedExtras.some(e => e.extraId === extra.extraId)
-      return {
-        ...item,
-        selectedExtras: hasExtra
-          ? item.selectedExtras.filter(e => e.extraId !== extra.extraId)
-          : [...item.selectedExtras, extra]
+
+      if (unitIndex !== undefined && item.units) {
+        const updatedUnits = [...item.units]
+        const hasExtra = updatedUnits[unitIndex].extras.some(e => e.extraId === extra.extraId)
+
+        updatedUnits[unitIndex] = {
+          ...updatedUnits[unitIndex],
+          extras: hasExtra
+            ? updatedUnits[unitIndex].extras.filter(e => e.extraId !== extra.extraId)
+            : [...updatedUnits[unitIndex].extras, extra]
+        }
+
+        return { ...item, units: updatedUnits }
       }
+
+      return item
     }))
   }
 
@@ -82,7 +152,8 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         extras: item.selectedExtras,
-        subtotal: (item.unitPrice + extrasTotal) * item.quantity,
+        units: item.units,
+        subtotal: (item.unitPrice * item.quantity) + ((item.units || []).reduce((s,u)=> s + u.extras.reduce((es,e)=>es+e.price,0),0)),
       }
     })
 
@@ -101,7 +172,40 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
       customerName: orderType !== "mesa" ? customerName : undefined,
       address: orderType === "domicilio" ? address : undefined,
     }
-    dispatch({ type: "ADD_ORDER", payload: order })
+    if (orderToEdit) {
+      if (editMode === "full") {
+        dispatch({
+          type: "UPDATE_ORDER",
+          payload: {
+            ...orderToEdit,
+            type: orderType,
+            items: orderItems,
+            total: cartTotal,
+            estimatedMinutes: minutes,
+            tableNumber: orderType === "mesa" ? tableNumber : undefined,
+            customerName: orderType !== "mesa" ? customerName : undefined,
+            address: orderType === "domicilio" ? address : undefined,
+          }
+        })
+      } else {
+        const existingIds = new Set(orderToEdit.items.map(i => i.id))
+
+        const newItems = orderItems.filter(i => !existingIds.has(i.id))
+        const totalToAdd = newItems.reduce((s, i) => s + i.subtotal, 0)
+
+        dispatch({
+          type: "ADD_ITEMS_TO_ORDER",
+          payload: {
+            orderId: orderToEdit.id,
+            items: newItems,
+            totalToAdd,
+          }
+        })
+      }
+    } else {
+      dispatch({ type: "ADD_ORDER", payload: order })
+    }
+
     onClose()
   }
 
@@ -126,7 +230,13 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-white/5">
           <div>
-            <h2 className="text-lg font-bold text-foreground">Nuevo Pedido</h2>
+            <h2 className="text-lg font-bold text-foreground">
+              {orderToEdit
+                ? editMode === "full"
+                  ? "Editar Pedido"
+                  : "Agregar Productos al Pedido"
+                : "Nuevo Pedido"}
+            </h2>
             <div className="flex items-center gap-2 mt-1">
               {["Tipo", "Productos", "Tiempo"].map((s, i) => (
                 <div key={s} className="flex items-center gap-1">
@@ -209,7 +319,9 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
 
               {filteredProducts.map(product => {
                 const cartItem = cart.find(i => i.productId === product.id)
-                const available = calculateAvailableQuantity(product, state.ingredients)
+                const baseAvailable = calculateAvailableQuantity(product, state.ingredients)
+                const reservedInCart = cartItem?.quantity || 0
+                const available = Math.max(0, baseAvailable - reservedInCart)
                 const isExpanded = expandedProduct === product.id
                 return (
                   <div key={product.id} className="stat-card rounded-xl overflow-hidden">
@@ -250,22 +362,35 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
                     </div>
                     {/* Extras panel */}
                     {isExpanded && cartItem && product.extras.length > 0 && (
-                      <div className="px-4 pb-4 border-t border-white/5 pt-3">
-                        <p className="text-xs text-muted-foreground mb-2">Extras para {product.name}:</p>
-                        <div className="flex flex-wrap gap-2">
-                          {product.extras.map(extra => {
-                            const isSelected = cartItem.selectedExtras.some(e => e.extraId === extra.id)
-                            return (
-                              <button key={extra.id}
-                                onClick={() => toggleExtra(product.id, { extraId: extra.id, name: extra.name, price: extra.price })}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                                  isSelected ? "bg-primary/20 border-primary/40 text-primary" : "glass border-white/10 text-muted-foreground hover:border-primary/20"
-                                }`}>
-                                {extra.name} {extra.price > 0 && `+${formatCurrency(extra.price)}`}
-                              </button>
-                            )
-                          })}
-                        </div>
+                      <div className="px-4 pb-4 border-t border-white/5 pt-3 space-y-3">
+                        {(cartItem.units || []).map((unit, unitIndex) => (
+                          <div key={unitIndex} className="rounded-xl border border-white/10 p-3">
+                            <p className="text-xs font-semibold text-primary mb-2">
+                              🍔 Unidad #{unitIndex + 1}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {product.extras.map(extra => {
+                                const isSelected = unit.extras.some(e => e.extraId === extra.id)
+                                return (
+                                  <button
+                                    key={`${unitIndex}-${extra.id}`}
+                                    onClick={() => toggleExtra(
+                                      product.id,
+                                      { extraId: extra.id, name: extra.name, price: extra.price },
+                                      unitIndex
+                                    )}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                                      isSelected
+                                        ? "bg-primary/20 border-primary/40 text-primary"
+                                        : "glass border-white/10 text-muted-foreground hover:border-primary/20"
+                                    }`}>
+                                    {extra.name} {extra.price > 0 && `+${formatCurrency(extra.price)}`}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -365,7 +490,7 @@ export function CreateOrderModal({ onClose }: { onClose: () => void }) {
             }}
             disabled={!canProceed()}
             className="px-6 py-2.5 rounded-xl gradient-brand text-white text-sm font-bold disabled:opacity-40 transition-all hover:opacity-90">
-            {step === "time" ? "Crear Pedido" : "Siguiente"}
+            {step === "time" ? (orderToEdit ? "Guardar Cambios" : "Crear Pedido") : "Siguiente"}
           </button>
         </div>
       </div>
